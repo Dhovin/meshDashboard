@@ -30,6 +30,7 @@ Its UX and domain workflows draw from three community references:
 | **OS & Kiosk Stack** | 64-bit Raspberry Pi OS Lite + `cage` single-app Wayland compositor at `1024×600` via `systemd` (`xinit` + `openbox` fallback) + `zram-tools` |
 | **Transports (Configurable in Settings)** | **USB Serial** (auto-detect `/dev/serial/by-id/*` + configurable DTR/RTS), **Bluetooth LE** (`bleak` Nordic UART scanner + PIN), **TCP** (Wi-Fi / `ser2net`), plus `--mock` hardware-free simulator |
 | **Repository & Updater Target** | [`https://github.com/Dhovin/meshDashboard`](https://github.com/Dhovin/meshDashboard) |
+| **Deployment & Lifecycle** | Robust one-stop `install.sh` (idempotent apt/venv/udev/BlueZ/zram/systemd/HDMI setup) and separate data-safe `uninstall.sh` |
 
 ---
 
@@ -39,7 +40,7 @@ Its UX and domain workflows draw from three community references:
 2. **Nodes, Neighbors & Repeaters:** Filterable node/repeater/room roster with role badges, hop counts, SNR/RSSI, last heard, distance/bearing, scannable contact QR codes, `Ping / Trace Path`, decoded CayenneLPP telemetry, Neighbours table, and **Repeater Admin** (Guest/Password login, `Status`, and interactive remote CLI console).
 3. **RF, Packet & Telemetry Logs:** Real-time `STATS_CORE` / `STATS_RADIO` / `STATS_PACKETS` meters, `QPainter` Noise Floor / RSSI / SNR sparkline, large `Send Advert` action, filterable `RX_LOG_DATA` stream with decoded `Advert`/`GroupText`/`Trace`/`Ack`/`Control` payloads, and a byte-segment **Packet Detail Drawer**.
 4. **Pure-Qt Cached Tile Map:** `QPainter` slippy-tile map with disk caching and offline tile folder support (zero browser overhead), plotting local and GPS-reporting nodes with touch pan/zoom and callout cards.
-5. **Desk & Maintenance Polish:** Fullscreen dimmed **Idle Desk Clock** screensaver (wakes on touch or incoming DM), subtle **HDMI speaker chimes** with one-tap mute, SQLite persistence with bounded ring-buffer pruning, and an **In-GUI Update Manager** (`meshcore_py`, core dependencies, and `Dhovin/meshDashboard` repo check/pull/restart).
+5. **Desk & Maintenance Polish:** Fullscreen dimmed **Idle Desk Clock** screensaver (wakes on touch or incoming DM), subtle **HDMI speaker chimes** with one-tap mute, SQLite persistence with bounded ring-buffer pruning, an **In-GUI Update Manager** (`meshcore_py`, core dependencies, and `Dhovin/meshDashboard` repo check/pull/restart), and turnkey **one-stop `install.sh` / separate `uninstall.sh`** lifecycle scripts.
 
 ---
 

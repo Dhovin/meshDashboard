@@ -21,6 +21,7 @@
 | **Text Input** | Built-in docked `220px` Qt QWERTY touch keyboard + Quick Replies + `160B` UTF-8 counter + hardware USB/BT keyboard passthrough | Consistent look, zero Wayland/X11 OSK sizing conflicts, works identically in dev and on Pi. |
 | **RF Packet Analysis** | Pure-Python port of [`michaelhart/meshcore-decoder`](https://github.com/michaelhart/meshcore-decoder) using `pycryptodome` + stdlib `hashlib`/`hmac` | Zero Node.js/WASM runtime cost; decodes `RX_LOG_DATA` headers, v1.14 multi-byte paths, region transport codes, `Advert`/`Trace`/`Ack`, and `GroupText` decryption. |
 | **Desk & Maintenance** | SQLite persistence, pure-Qt cached Tile Map, Idle Desk Clock screensaver, HDMI speaker chimes + mute, In-GUI Update Manager (`Dhovin/meshDashboard` + PyPI) | Turnkey desk appliance UX with self-updating `meshcore_py` and repository checks. |
+| **Deployment & Lifecycle** | Robust one-stop `install.sh` (idempotent apt, venv, udev, BlueZ, zram, HDMI/touch, systemd setup) + separate data-safe `uninstall.sh` | Clean repeatable setup and safe teardown on 64-bit Raspberry Pi OS without orphaned services or accidental user-data loss. |
 | **Deferred (Phase 3+)** | Official MeshCore **KISS Modem** RF Spectrum Waterfall/Sniffer | Tracked as an optional secondary/switchable backend for future hardware/band-sweep expansion. |
 
 ---
@@ -203,7 +204,7 @@ Implemented in `src/meshdashboard/updater.py` and surfaced in **Settings → Upd
 
 ## 8. Raspberry Pi 3B OS, Kiosk & Hardware Deployment Plan
 
-Phase 2 will package turnkey deployment files under `deploy/pi3b/` and `docs/RASPBERRY_PI_SETUP.md`:
+Phase 2 will package turnkey lifecycle scripts and templates—root-level `install.sh` and `uninstall.sh`, unit/rule assets under `deploy/pi3b/`, and `docs/RASPBERRY_PI_SETUP.md`:
 
 - **OS Baseline:** **64-bit Raspberry Pi OS Lite** (Bookworm/Trixie `aarch64`) to save ~150–200 MB RAM vs. Desktop.
 - **Kiosk Compositor & `systemd` (`deploy/pi3b/meshdashboard.service`):**
@@ -216,6 +217,27 @@ Phase 2 will package turnkey deployment files under `deploy/pi3b/` and `docs/RAS
   - BlueZ + `bluetooth` group membership for BLE transport.
   - `zram-tools` (512 MB compressed swap) + strict SQLite pruning (default 5,000 RF packets) and in-memory UI caps (`MAX_LOG_ROWS = 1000`, `MAX_SPARKLINE_POINTS = 180`).
 
+### One-Stop Installer (`install.sh`)
+
+A single, idempotent Bash script (`set -euo pipefail`) safe to re-run for repairs or upgrades, supporting both interactive prompts and non-interactive automation flags (`--kiosk wayland|x11|none`, `--user <name>`, `--install-dir <path>`, `--no-zram`, `--no-display-cfg`, `--yes`):
+
+1. **Pre-Flight Checks:** Verifies 64-bit Linux/Debian host (`aarch64` check with override flag for dev testing), Python 3.11+, `sudo`/root privileges, network reachability, and free disk space before making changes.
+2. **System Packages:** Installs `apt` dependencies (`python3-venv`, `python3-pip`, `git`, `cage` or `xinit`+`openbox`, Qt6/EGL/libinput runtime shared libs, `bluez`, `alsa-utils`, `zram-tools`).
+3. **App & Virtualenv Setup:** Clones/syncs the repo into `/opt/meshdashboard` (or uses the local checkout), creates `/opt/meshdashboard/.venv`, and installs `meshDashboard` + `meshcore` + `PySide6` cleanly inside the isolated venv.
+4. **Device & Service Permissions:** Adds the target service user to `dialout`, `bluetooth`, `video`, `input`, `render`, and `audio`; installs `deploy/pi3b/99-meshcore.rules` to `/etc/udev/rules.d/` and reloads `udevadm`.
+5. **Marked Hardware/OS Config (with Backups):** Backs up boot/config files before appending clearly delimited `# BEGIN/END MESHDASHBOARD` blocks for `MDS-7B02` `1024×600` HDMI/audio and `zram-tools` (512 MB).
+6. **Systemd & Manifest:** Renders and enables `meshdashboard.service` (or `meshdashboard-x11.service`), starts the service, writes `/etc/meshdashboard/install-manifest.env` recording exact installed paths/options, and prints post-install status/log commands (`systemctl status meshdashboard`, `journalctl -u meshdashboard -f`).
+
+### Separate Clean Uninstaller (`uninstall.sh`)
+
+A standalone, idempotent teardown script that cleanly reverses what `install.sh` provisioned without risking unrelated system config or user data:
+
+1. **Manifest-Driven Detection:** Reads `/etc/meshdashboard/install-manifest.env` (falling back safely to default `/opt/meshdashboard` and standard service names if missing).
+2. **Service & Udev Teardown:** Stops, disables, and removes `meshdashboard.service` / `meshdashboard-x11.service`, reloads `systemd` (`daemon-reload`), removes `/etc/udev/rules.d/99-meshcore.rules`, and triggers `udevadm` reload.
+3. **Clean Config Reversal:** Removes only the delimited `# BEGIN/END MESHDASHBOARD` blocks (or restores pre-install backups) from boot/display/`zram` files without disturbing unrelated user customizations.
+4. **Application Removal & Data Safety:** Deletes `/opt/meshdashboard` (including `.venv`) and `/etc/meshdashboard/`. **User data (`~/.config/meshdashboard` settings and `~/.local/share/meshdashboard` SQLite chat/RF logs & cached map tiles) is preserved by default** unless `--purge-data` is explicitly passed or confirmed interactively.
+5. **Optional Package Cleanup:** Leaves shared `apt` packages intact by default, with an opt-in `--remove-packages` flag and `--yes` for non-interactive runs.
+
 ---
 
 ## 9. Proposed Phase 2 Project Layout & Verification Plan
@@ -224,13 +246,14 @@ Phase 2 will package turnkey deployment files under `deploy/pi3b/` and `docs/RAS
 meshDashboard/
 ├── pyproject.toml                       # Package metadata, deps, pytest config, CLI entrypoint, repo URL
 ├── README.md                            # Quickstart (dev + --mock + Pi 3B install)
+├── install.sh                           # Robust one-stop idempotent installer (apt, venv, udev, zram, systemd)
+├── uninstall.sh                         # Separate clean uninstaller (service/udev/venv removal, data-safe default)
 ├── docs/
 │   ├── PHASE1_DISCOVERY_AND_PLAN.md     # This Phase 1 team review document
 │   └── RASPBERRY_PI_SETUP.md            # 64-bit Pi OS Lite, MDS-7B02, cage/xinit, udev, BlueZ, zram guide
 ├── deploy/pi3b/
-│   ├── install.sh                       # Automated venv, apt deps, udev & systemd installer
-│   ├── meshdashboard.service            # systemd cage Wayland fullscreen kiosk service
-│   ├── meshdashboard-x11.service        # Optional X11/xinit fallback service
+│   ├── meshdashboard.service            # systemd cage Wayland fullscreen kiosk service template
+│   ├── meshdashboard-x11.service        # Optional X11/xinit fallback service template
 │   └── 99-meshcore.rules                # udev permissions for ESP32/CP210x/CH340/nRF52 radios
 ├── src/meshdashboard/
 │   ├── __init__.py
@@ -273,6 +296,7 @@ meshDashboard/
 ### Verification Plan (When Phase 2 Is Approved)
 - **Automated Tests:** `pytest` covering SQLite storage, `packet_decoder.py` crypto/packet vectors, transport discovery/reconnect, async mock controller flows, and headless `QT_QPA_PLATFORM=offscreen` UI smoke tests at `1024×600`.
 - **Hardware & Kiosk Verification:** Local `--mock` `1024×600` desktop run + Pi 3B `MDS-7B02` checklist confirming `< 350 MB` steady-state RAM (`free -m`), USB hot-unplug/replug recovery, BLE scan/connect, TCP connect, real channel/DM/ACK messaging, Repeater Status/CLI, decoded `RX_LOG_DATA`, HDMI speaker chimes, and In-GUI update checks.
+- **Install / Uninstall Lifecycle Verification:** Validate a clean `install.sh` run on 64-bit Raspberry Pi OS Lite, an idempotent re-run of `install.sh`, and a clean `uninstall.sh` run (both default data-preserving mode and `--purge-data`).
 
 ---
 
@@ -284,5 +308,6 @@ Reviewers, please confirm or leave comments on:
 - [ ] **Screen Layout (`1024×600`):** Left icon rail + 6 views + docked built-in Qt QWERTY touch keyboard + Idle Desk Clock
 - [ ] **RF & Packet Diagnostics:** Standard Companion `STATS_*` + pure-Python `meshcore-decoder` packet/GroupText analysis (KISS Modem spectrum scanner deferred to Phase 3+)
 - [ ] **Operations & Maintenance:** SQLite ring buffers, `zram`, `udev` rules, and In-GUI Update Manager targeting `Dhovin/meshDashboard`
+- [ ] **Install / Uninstall Lifecycle:** One-stop idempotent `install.sh` + separate data-safe `uninstall.sh` at repository root
 
 Once approved, Phase 2 implementation can begin!
